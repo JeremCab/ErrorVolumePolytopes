@@ -11,6 +11,10 @@ chord length. Writes results/volratio/jz/<run>/summary.csv and prints, per model
                  sd/sqrt(N) (spread over the data points, if T is a sample of the data)
   weighted mean  sum_x w_x gamma_x / sum_x w_x with w_x = mean chord length of x (a linear size
                  of the polytope, not its volume); se_mc = sqrt(sum w^2 se^2) / sum w
+  accuracy       classical accuracy of the b-bit network on the same points: fraction of the
+                 points x where it predicts the class c of x (all points, converged or not).
+                 The original network is correct on every point (the dataset holds the points it
+                 classifies correctly), so its accuracy is 1.
 
 Points that are not finished or not converged are counted and listed; by default they are
 included (their current estimate), with --only-converged they are left out.
@@ -59,15 +63,16 @@ def main():
 
     for model in sorted({r["model"] for r in rows}):
         print(f"=== {model}")
-        print(f"{'bits':>4} {'points':>6} {'conv':>5} {'plain mean':>11} {'se_mc':>7} {'sd/sqrtN':>8}"
-              f" {'weighted':>9} {'se_mc':>7}   not converged (idx)")
+        print(f"{'bits':>4} {'points':>6} {'conv':>5} {'accuracy':>9} {'plain mean':>11} {'se_mc':>7}"
+              f" {'sd/sqrtN':>8} {'weighted':>9} {'se_mc':>7}   not converged (idx)")
         for b in sorted({r["bits"] for r in rows if r["model"] == model}):
             R = [r for r in rows if r["model"] == model and r["bits"] == b]
             bad = [r["idx"] for r in R if not r["converged"]]
+            acc = float(np.mean([r["pred_at_x_correct"] for r in R]))
             use = [r for r in R if r["converged"]] if a.only_converged else R
             use = [r for r in use if math.isfinite(r["gamma"])]
             if not use:
-                print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5}   (nothing to average)")
+                print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {acc:>9.4f}   (nothing to average)")
                 continue
             g = np.array([r["gamma"] for r in use])
             se = np.array([r["se"] if math.isfinite(r["se"]) else np.nan for r in use])
@@ -77,7 +82,7 @@ def main():
             sd = g.std(ddof=1) / math.sqrt(N) if N > 1 else float("nan")
             gw = float((wt * g).sum() / wt.sum())
             se_w = math.sqrt(np.nansum((wt * se) ** 2)) / wt.sum()
-            print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {g.mean():>11.4f} {se_mc:>7.4f} "
+            print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {acc:>9.4f} {g.mean():>11.4f} {se_mc:>7.4f} "
                   f"{sd:>8.4f} {gw:>9.4f} {se_w:>7.4f}   {bad[:12]}{' ...' if len(bad) > 12 else ''}")
         print()
 

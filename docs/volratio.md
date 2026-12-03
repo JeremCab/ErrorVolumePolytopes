@@ -26,7 +26,8 @@ with no surrogate (no mean width) and no partition of Ξ̄_x.
 | `scripts/volratio_point.py` | command line for one point (`--model --idx --run --bits --chains --scheme --rounding --max-records --time-budget-h ...`) |
 | `scripts/make_volratio_tasks.py` | task table `data/volratio/tasks_<name>.txt` (`pilot`: 10 points misclassified at b = 4, 10 classified correctly, indices 0–9, per model; `first --n N`; `indices`) and the exact `sbatch` command |
 | `slurms/volratio_jz.slurm` | one array task per point, `--cpus-per-task` = number of chains (default 4), 20 h, `BUDGET_H=19` |
-| `scripts/aggregate_volratio.py` | `summary.csv` per point and bit-width, plain and chord-length-weighted means per model and bit-width, list of non-converged points |
+| `scripts/aggregate_volratio.py` | `summary.csv` per point and bit-width, classical accuracy, plain and chord-length-weighted means per model and bit-width, list of non-converged points |
+| `scripts/classical_accuracy.py` | classical accuracy of the original and b-bit networks (torch) on the points of a task table; with `--run`, CSV in the run directory and cross-check with the predictions recorded by the runs |
 
 Output per point: `results/volratio/jz/<run>/<model>_s<idx>/` with `chains.npz` (total and classified-c length of
 every recorded chord, per chain and bit-width; read with `load_chains`), `state.npz`, `status.json`.
