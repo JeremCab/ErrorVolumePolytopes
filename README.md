@@ -39,8 +39,12 @@ ErrorVolumePolytopes/
     ├── models/           # Network architectures and training
     ├── quantization/     # Weight quantization (post-training)
     ├── shortcuts/        # Shortcut (effective) weight computation
-    └── optim/            # Polytope construction, pruning, volume estimation
+    ├── optim/            # Polytope construction, pruning, volume estimation
                           #   mcmc_augment.py  — Hit-and-Run MCMC inside P1
+    ├── partition/        # Deterministic partition of P1 into linear regions of the q-model
+    │                     #   (Algorithm 1 of paper/polpart; see docs/partition.md)
+    └── volratio/         # Volume ratio (17) on P1: Hit-and-Run + exact chord fractions
+                          #   (ExactLine); see docs/volratio.md
 ```
 
 ---
@@ -395,6 +399,8 @@ produced by the experiment, and run all cells. The notebook plots:
 | `test_data_augmentation_mcmc.ipynb` | Unit tests for Hit-and-Run MCMC walk (chord interval, walk, modes) |
 | `verify_augmented_datasets.ipynb` | Verify augmented .pt files: pixel bounds, P1 membership, visual grids |
 | `data_for_jiri.ipynb` | Generate CSV tables of V1/V2/V3k for 10 random samples (MLP and CNN) |
+| `test_partition_dfs.ipynb` | Deterministic partition of P1 (src/partition): 2-D pictures, brute-force checks, partial runs, real MLP smoke test |
+| `test_volume_ratio_hitrun.ipynb` | Volume ratio on P1 (src/volratio): 2-D exact check, variance reduction, 6-D check, real MLP and CNN smoke tests |
 
 ---
 
