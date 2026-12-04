@@ -1,0 +1,48 @@
+Stopping criteria of the volume-ratio runs (src/volratio/pipeline.py, Jean Zay pilot)
+=================================================================================
+
+Setting: for each data point x, M = 4 Hit-and-Run chains, started at the Chebyshev centre z of
+the extended polytope and at x + l (z - x), l = 0.25, 0.5, 0.75. One record = one chord (784
+moves), giving one ratio r_t = correct length / total length per bit-width (4, 8, 10, 12, 16).
+Records are produced in blocks of 100 per chain; the criteria are checked after every block.
+
+A point is CONVERGED when, for EVERY bit-width simultaneously:
+  1. at least 500 records per chain (min_records);
+  2. after dropping the first 20% of each chain (burn-in):
+     a. split R-hat < 1.01 across the 4 chains (each chain cut in two halves, 8 sequences);
+     b. total effective sample size ESS >= 400 (sum over the 4 chains).
+
+Otherwise the point continues until max_records per chain (20 000 by default; 100 000 in the
+pilot), where it stops and is reported as not converged. If the job's time budget (19 h) runs
+out first, the point is paused and resumes exactly where it stopped when the job is resubmitted.
+
+Definitions
+  ESS   = T / tau, tau = 1 + 2 sum_k rho_k (integrated autocorrelation time of the r_t), estimated
+          with Geyer's initial monotone sequence estimator [2].
+  se    = sd(r) / sqrt(ESS)  (Monte Carlo standard error of gamma_x).
+  R-hat = sqrt( ((N-1)/N W + B/N) / W ), W = mean within-sequence variance, B = N x variance of
+          the sequence means (classic split R-hat [1, 3]; not the rank-normalised version of [4]).
+
+Choice of thresholds
+  R-hat < 1.01 and ESS >= 400 (i.e. >= 100 per chain with 4 chains) are the values recommended
+  by Vehtari et al. [4]. ESS >= 400 bounds the Monte Carlo error by sd(r)/20 <= 0.025.
+
+Caveats
+  - R-hat cannot prove convergence; it detects chains from dispersed starts that still disagree.
+  - If every chord is entirely classified c (gamma_x = 1), R-hat = 1 trivially and the point stops
+    after 500 records: it only means that no misclassified region was seen.
+  - The ESS estimator of [2] is justified for reversible chains; the default "mixed" scheme is not
+    reversible for the count estimator (see paper/volratio/volratio_algorithm.tex).
+  - A fixed-width rule (stop when 1.96 se <= epsilon, [5]) is not used.
+
+References
+  [1] A. Gelman and D. B. Rubin. Inference from iterative simulation using multiple sequences.
+      Statistical Science, 7(4):457-472, 1992.
+  [2] C. J. Geyer. Practical Markov chain Monte Carlo. Statistical Science, 7(4):473-483, 1992.
+  [3] A. Gelman, J. B. Carlin, H. S. Stern, D. B. Dunson, A. Vehtari, D. B. Rubin. Bayesian Data
+      Analysis, 3rd ed., CRC Press, 2013 (split R-hat).
+  [4] A. Vehtari, A. Gelman, D. Simpson, B. Carpenter, P.-C. Buerkner. Rank-normalization,
+      folding, and localization: an improved R-hat for assessing convergence of MCMC.
+      Bayesian Analysis, 16(2):667-718, 2021.
+  [5] G. L. Jones, M. Haran, B. S. Caffo, R. Neath. Fixed-width output analysis for Markov chain
+      Monte Carlo. Journal of the American Statistical Association, 101(476):1537-1547, 2006.
