@@ -10,7 +10,14 @@ A point is CONVERGED when, for EVERY bit-width simultaneously:
   1. at least 500 records per chain (min_records);
   2. after dropping the first 20% of each chain (burn-in):
      a. split R-hat < 1.01 across the 4 chains (each chain cut in two halves, 8 sequences);
-     b. total effective sample size ESS >= 400 (sum over the 4 chains).
+     b. total effective sample size ESS >= 400 (sum over the 4 chains);
+  3. except for a CONSTANT bit-width (all ratios so far equal: every chord entirely classified
+     c, or none). Then R-hat = 1 and se = 0 trivially and say nothing, so 2a-2b are replaced by:
+     at least 2000 records per chain (min_records_constant).
+Rule 3 was added after the pilot: with the pure scheme, CNN 11269 (b = 4) had 4 constant chains
+(gamma = 0) after 500 records and stopped, while the mixed scheme found gamma = 0.011 +- 0.004
+(chain means 0.010, 0.013, 0.003, 0.020). A finished point that the current settings would not
+have stopped (e.g. constant, finished at 500 records) is continued when its job is resubmitted.
 
 Otherwise the point continues until max_records per chain (20 000 by default; 100 000 in the
 pilot), where it stops and is reported as not converged. If the job's time budget (19 h) runs
@@ -29,8 +36,10 @@ Choice of thresholds
 
 Caveats
   - R-hat cannot prove convergence; it detects chains from dispersed starts that still disagree.
-  - If every chord is entirely classified c (gamma_x = 1), R-hat = 1 trivially and the point stops
-    after 500 records: it only means that no misclassified region was seen.
+  - A constant bit-width (gamma_x reported as exactly 0 or 1) only means that no chord crossed
+    into the other class in 4 x 2000 records; a region of small volume can still be missed
+    (rule 3 makes this less likely, it cannot exclude it). Such points are counted in the
+    "const" column of scripts/aggregate_volratio.py.
   - The ESS estimator of [2] is justified for reversible chains; the default "mixed" scheme is not
     reversible for the count estimator (see paper/volratio/volratio_algorithm.tex).
   - A fixed-width rule (stop when 1.96 se <= epsilon, [5]) is not used.

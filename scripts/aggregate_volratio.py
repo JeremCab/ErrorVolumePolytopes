@@ -11,6 +11,13 @@ chord length. Writes results/volratio/jz/<run>/summary.csv and prints, per model
                  sd/sqrt(N) (spread over the data points, if T is a sample of the data)
   weighted mean  sum_x w_x gamma_x / sum_x w_x with w_x = mean chord length of x (a linear size
                  of the polytope, not its volume); se_mc = sqrt(sum w^2 se^2) / sum w
+  points         point-based estimate on the same chains: the fraction of chain states (one
+                 uniform point per recorded chord) classified c, averaged over the points x
+                 like the plain mean, with its se_mc. The chord-based plain mean is the
+                 Rao-Blackwellised version of it (same expectation, smaller or equal variance).
+  const          number of points where this bit-width is constant (all chords entirely
+                 classified c, or none): R-hat and se are then trivial, see
+                 docs/stopping_criteria.txt
   accuracy       classical accuracy of the b-bit network on the same points: fraction of the
                  points x where it predicts the class c of x (all points, converged or not).
                  The original network is correct on every point (the dataset holds the points it
@@ -25,9 +32,15 @@ import json
 import math
 from pathlib import Path
 
+import sys
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.volratio.pipeline import point_estimate  # noqa: E402
+from src.volratio.store import load_chains  # noqa: E402
 
 
 def main():
@@ -43,11 +56,20 @@ def main():
         st = json.loads(f.read_text())
         info, diag = st.get("info", {}), st.get("diagnostics", {})
         L = diag.get("_mean_chord_length", float("nan"))
+        ch = load_chains(f.parent / "chains.npz") if (f.parent / "chains.npz").exists() else None
+        burn_frac = st.get("config", {}).get("burn_frac", 0.2)
         for name, d in diag.items():
             if name.startswith("_"):
                 continue
+            if ch is not None:
+                k = [str(n) for n in ch["names"]].index(name)
+                pt = point_estimate(ch["count"][:, :st["records"], k], ch["c"], burn_frac)
+            else:
+                pt = dict(gamma_pt=float("nan"), se_pt=float("nan"), ess_pt=float("nan"),
+                          rhat_pt=float("nan"))
             rows.append(dict(model=info.get("model"), idx=info.get("idx"), bits=int(name),
                              gamma=d["gamma"], se=d["se"], ess=d["ess"], rhat=d["rhat"],
+                             gamma_pt=pt["gamma_pt"], se_pt=pt["se_pt"], ess_pt=pt["ess_pt"],
                              converged=d["converged"], constant=d["constant"],
                              done=st["done"], reason=st["reason"], records=st["records"],
                              mean_chord_length=L,
@@ -63,16 +85,19 @@ def main():
 
     for model in sorted({r["model"] for r in rows}):
         print(f"=== {model}")
-        print(f"{'bits':>4} {'points':>6} {'conv':>5} {'accuracy':>9} {'plain mean':>11} {'se_mc':>7}"
-              f" {'sd/sqrtN':>8} {'weighted':>9} {'se_mc':>7}   not converged (idx)")
+        print(f"{'bits':>4} {'points':>6} {'conv':>5} {'const':>5} {'accuracy':>9} {'plain mean':>11}"
+              f" {'se_mc':>7} {'sd/sqrtN':>8} {'weighted':>9} {'se_mc':>7} {'points':>8} {'se_mc':>7}"
+              f"   not converged (idx)")
         for b in sorted({r["bits"] for r in rows if r["model"] == model}):
             R = [r for r in rows if r["model"] == model and r["bits"] == b]
             bad = [r["idx"] for r in R if not r["converged"]]
+            nconst = sum(bool(r["constant"]) for r in R)
             acc = float(np.mean([r["pred_at_x_correct"] for r in R]))
             use = [r for r in R if r["converged"]] if a.only_converged else R
             use = [r for r in use if math.isfinite(r["gamma"])]
             if not use:
-                print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {acc:>9.4f}   (nothing to average)")
+                print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {nconst:>5} {acc:>9.4f}"
+                      f"   (nothing to average)")
                 continue
             g = np.array([r["gamma"] for r in use])
             se = np.array([r["se"] if math.isfinite(r["se"]) else np.nan for r in use])
@@ -82,8 +107,12 @@ def main():
             sd = g.std(ddof=1) / math.sqrt(N) if N > 1 else float("nan")
             gw = float((wt * g).sum() / wt.sum())
             se_w = math.sqrt(np.nansum((wt * se) ** 2)) / wt.sum()
-            print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {acc:>9.4f} {g.mean():>11.4f} {se_mc:>7.4f} "
-                  f"{sd:>8.4f} {gw:>9.4f} {se_w:>7.4f}   {bad[:12]}{' ...' if len(bad) > 12 else ''}")
+            gp = np.array([r["gamma_pt"] for r in use])
+            sp = np.array([r["se_pt"] for r in use], dtype=float)
+            se_p = math.sqrt(np.nansum(np.where(np.isfinite(sp), sp, np.nan) ** 2)) / N
+            print(f"{b:>4} {len(R):>6} {len(R) - len(bad):>5} {nconst:>5} {acc:>9.4f} {g.mean():>11.4f}"
+                  f" {se_mc:>7.4f} {sd:>8.4f} {gw:>9.4f} {se_w:>7.4f} {np.nanmean(gp):>8.4f} {se_p:>7.4f}"
+                  f"   {bad[:12]}{' ...' if len(bad) > 12 else ''}")
         print()
 
 

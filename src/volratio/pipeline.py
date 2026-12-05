@@ -3,7 +3,9 @@
 M chains (one process each) run in blocks of records. After every block all data are saved
 (atomically) in the point's directory, then the diagnostics are computed; the point stops when,
 for every network (bit-width), split R-hat < `rhat` and ESS >= `min_ess` (after `min_records`),
-or when `max_records` is reached. If the time budget of the job runs out first, the point is
+or when `max_records` is reached. A network whose ratios are all equal so far (every chord
+entirely classified c, or none: "constant") carries no variance information, so R-hat and ESS
+say nothing; it only counts as converged after `min_records_constant` records per chain. If the time budget of the job runs out first, the point is
 left "paused" and the next job resumes it exactly where it stopped (the chain states and the
 random generator states are saved with the data).
 
@@ -40,6 +42,7 @@ class Config:
     burn_moves: int = 0           # burn-in moves before the first record (0: 10 * thin)
     block: int = 100              # records per chain and block (saved after each block)
     min_records: int = 500        # per chain, before convergence can be declared
+    min_records_constant: int = 2000   # per chain, for a network whose ratios are all equal
     max_records: int = 20000      # per chain
     rhat: float = 1.01            # split R-hat threshold (every network)
     min_ess: float = 400.0        # total ESS threshold (every network)
@@ -156,8 +159,23 @@ def _interior(problem, y, eps=1e-9):
     return y
 
 
-def diagnostics(total, correct, names, cfg: Config) -> dict:
-    """Per network: gamma (mean of correct/total), se, ESS, split R-hat, constant, converged."""
+def _reopen(st: dict, f_chains: Path, cfg: Config) -> bool:
+    """Whether a finished point must be continued under the configuration `cfg`."""
+    T = int(st.get("records", 0))
+    if T >= cfg.max_records or not f_chains.exists() or not (f_chains.parent / "state.npz").exists():
+        return False
+    d = load_chains(f_chains)
+    diag = diagnostics(d["total"][:, :T], d["correct"][:, :T], d["names"], cfg)
+    return not all(diag[str(n)]["converged"] for n in d["names"])
+
+
+def diagnostics(total, correct, names, cfg: Config, count=None, c=None) -> dict:
+    """Per network: gamma (mean of correct/total), se, ESS, split R-hat, constant, converged.
+
+    `constant`: all ratios equal (all chords entirely classified c, or none). Then R-hat = 1
+    and se = 0 trivially, so such a network only converges after cfg.min_records_constant.
+    With `count` (class at the next state) and `c`: also the point-based (0/1) estimate,
+    keys gamma_pt, se_pt, ess_pt, rhat_pt (not used for stopping)."""
     M, T = total.shape
     d0 = int(cfg.burn_frac * T)
     out = {}
@@ -170,18 +188,39 @@ def diagnostics(total, correct, names, cfg: Config) -> dict:
         se = float(np.sqrt(var / ess_tot)) if ess_tot > 0 else float("inf")
         out[str(name)] = dict(gamma=float(allr.mean()) if allr.size else float("nan"), se=se,
                               ess=ess_tot, rhat=rh, constant=bool(allr.size and np.ptp(allr) == 0),
-                              chain_means=[float(x.mean()) for x in r] if allr.size else [],
-                              converged=bool(T >= cfg.min_records and rh < cfg.rhat
-                                             and ess_tot >= cfg.min_ess))
+                              chain_means=[float(x.mean()) for x in r] if allr.size else [])
+        const = out[str(name)]["constant"]
+        out[str(name)]["converged"] = bool(
+            T >= cfg.min_records and (T >= cfg.min_records_constant if const
+                                      else rh < cfg.rhat and ess_tot >= cfg.min_ess))
+        if count is not None:
+            out[str(name)].update(point_estimate(count[:, :, k], c, cfg.burn_frac))
     out["_mean_chord_length"] = float(total[:, d0:].mean()) if T > d0 else float("nan")
     return out
+
+
+def point_estimate(count, c, burn_frac: float) -> dict:
+    """Point-based estimate from the classes at the chain states (M, T): the fraction of
+    states classified c, with its se, total ESS and split R-hat (same burn-in as the chords)."""
+    M, T = count.shape
+    d0 = int(burn_frac * T)
+    h = (np.asarray(count)[:, d0:] == c).astype(np.float64)
+    if h.size == 0:
+        return dict(gamma_pt=float("nan"), se_pt=float("inf"), ess_pt=0.0, rhat_pt=float("inf"))
+    e = float(sum(ess(x) for x in h)) if T - d0 > 3 else 0.0
+    var = float(np.var(h.ravel(), ddof=1)) if h.size > 1 else 0.0
+    return dict(gamma_pt=float(h.mean()), se_pt=float(np.sqrt(var / e)) if e > 0 else float("inf"),
+                ess_pt=e, rhat_pt=float(split_rhat(list(h))) if T - d0 >= 4 else float("inf"))
 
 
 # ------------------------------------------------------------------ main loop
 def run_point(factory, args, cfg: Config, outdir, log=print, max_blocks=None) -> dict:
     """Estimate gamma_x for the problem factory(*args); resumable in `outdir`.
 
-    `max_blocks` limits the blocks run by this call (tests). Returns the status dict."""
+    `max_blocks` limits the blocks run by this call (tests). Returns the status dict.
+    A finished point is skipped, unless the current configuration would not have stopped it
+    (e.g. a constant network below min_records_constant, a stricter threshold or a larger
+    max_records): it is then continued from its saved state."""
     t_start = time.perf_counter()
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -189,8 +228,11 @@ def run_point(factory, args, cfg: Config, outdir, log=print, max_blocks=None) ->
     if f_status.exists():
         st = json.loads(f_status.read_text())
         if st.get("done"):
-            log(f"[done] {outdir.name}: {st['reason']}")
-            return st
+            if not _reopen(st, f_chains, cfg):
+                log(f"[done] {outdir.name}: {st['reason']}")
+                return st
+            log(f"[reopen] {outdir.name}: finished ({st['reason']}) under the previous "
+                f"configuration, not under the current one")
     problem = factory(*args)                     # also computes/caches the Chebyshev centre
     names = list(problem.nets)
     M = cfg.chains
@@ -303,7 +345,8 @@ def run_point(factory, args, cfg: Config, outdir, log=print, max_blocks=None) ->
         if pool:
             pool.close()
             pool.join()
-    diag = diagnostics(arr["total"], arr["correct"], names, cfg) if arr is not None else {}
+    diag = (diagnostics(arr["total"], arr["correct"], names, cfg, arr["count"], problem.c)
+            if arr is not None else {})
     status = dict(done=reason in ("converged", "max_records"), reason=reason, records=T,
                   chains=M, moves=moves, seconds=seconds, min_margin=min_margin,
                   diagnostics=diag, info=problem.info, config=cfgd,

@@ -8,11 +8,13 @@
 # Submit (the script prints the exact command):
 #     sbatch --array=0-59 --export=ALL,RUN=pilot,TASKS=data/volratio/tasks_pilot.txt \
 #            slurms/volratio_jz.slurm
-# Resubmitting the same command continues the paused points and skips the finished ones.
+# Resubmitting the same command continues the paused points and skips the finished ones
+# (a finished point that the current settings would not have stopped is continued).
 #
 # Optional variables (--export=ALL,VAR=value,...):
 #     BITS="4 8 10 12 16"   SCHEME=mixed|sphere|coord   ROUNDING=none|fit
 #     MAXREC=20000          BUDGET_H=19 (stop launching blocks after this; < --time)
+#     MINREC_CONST=2000     records per chain before a constant bit-width counts as converged
 # CHAINS = --cpus-per-task (default 4; change both with sbatch --cpus-per-task=N).
 # =============================================================================
 #SBATCH --job-name=volratio
@@ -37,7 +39,7 @@ mkdir -p logs
 : "${RUN:?set RUN (experiment name) with --export=ALL,RUN=...}"
 : "${TASKS:?set TASKS (task table) with --export=ALL,TASKS=...}"
 : "${BITS:=4 8 10 12 16}" ; : "${SCHEME:=mixed}" ; : "${ROUNDING:=none}"
-: "${MAXREC:=20000}" ; : "${BUDGET_H:=19}"
+: "${MAXREC:=20000}" ; : "${BUDGET_H:=19}" ; : "${MINREC_CONST:=2000}"
 CHAINS=${SLURM_CPUS_PER_TASK:-4}
 
 LINE=$(sed -n "$((SLURM_ARRAY_TASK_ID + 1))p" "$TASKS")
@@ -48,4 +50,4 @@ echo "[INFO] run=$RUN model=$MODEL idx=$IDX chains=$CHAINS bits=($BITS) scheme=$
 srun python -u scripts/volratio_point.py \
     --model "$MODEL" --idx "$IDX" --run "$RUN" \
     --bits $BITS --chains "$CHAINS" --scheme "$SCHEME" --rounding "$ROUNDING" \
-    --max-records "$MAXREC" --time-budget-h "$BUDGET_H"
+    --max-records "$MAXREC" --min-records-constant "$MINREC_CONST" --time-budget-h "$BUDGET_H"

@@ -5,7 +5,9 @@
         --bits 4 8 10 12 16 --chains 4 --time-budget-h 19
 
 Writes results/volratio/jz/<run>/<model>_s<idx>/{chains.npz,state.npz,status.json}.
-Re-running the same command continues a paused point and skips a finished one.
+Re-running the same command continues a paused point and skips a finished one (unless the
+current settings would not have stopped it, e.g. a larger --min-records-constant: it is then
+continued).
 See src/volratio/pipeline.py and docs/volratio.md.
 """
 import argparse
@@ -33,6 +35,9 @@ def main():
     ap.add_argument("--thin", type=int, default=d.thin, help="moves per record (0: n)")
     ap.add_argument("--block", type=int, default=d.block)
     ap.add_argument("--min-records", type=int, default=d.min_records)
+    ap.add_argument("--min-records-constant", type=int, default=d.min_records_constant,
+                    help="records per chain before a constant bit-width (all chords entirely "
+                         "classified c, or none) counts as converged")
     ap.add_argument("--max-records", type=int, default=d.max_records)
     ap.add_argument("--rhat", type=float, default=d.rhat)
     ap.add_argument("--min-ess", type=float, default=d.min_ess)
@@ -41,7 +46,8 @@ def main():
     ap.add_argument("--workers", type=int, default=d.workers)
     a = ap.parse_args()
     cfg = Config(chains=a.chains, scheme=a.scheme, rounding=a.rounding, thin=a.thin,
-                 block=a.block, min_records=a.min_records, max_records=a.max_records,
+                 block=a.block, min_records=a.min_records,
+                 min_records_constant=a.min_records_constant, max_records=a.max_records,
                  rhat=a.rhat, min_ess=a.min_ess, time_budget_h=a.time_budget_h, seed=a.seed,
                  workers=a.workers)
     out = Path(a.out_root) / a.run / f"{a.model}_s{a.idx}"

@@ -4,6 +4,7 @@ max-pool linearisation in ReLUNet.from_torch.
 Run:  python -m pytest tests/test_volratio.py -q
 """
 import os
+from pathlib import Path
 import sys
 
 import numpy as np
@@ -400,3 +401,69 @@ def test_pipeline_parallel_equals_serial(tmp_path):
     run_point(toy_problem, (2, 3), _pipe_cfg(rhat=0.0, max_records=100, workers=3), tmp_path / "p", log=q)
     a, b = load_chains(tmp_path / "s" / "chains.npz"), load_chains(tmp_path / "p" / "chains.npz")
     assert np.array_equal(a["total"], b["total"]) and np.array_equal(a["correct"], b["correct"])
+
+
+def test_constant_network_needs_more_records():
+    from src.volratio.pipeline import diagnostics
+    cfg = _pipe_cfg(min_records=100, min_records_constant=400)
+    rng = np.random.default_rng(0)
+    for T, conv in ((200, False), (400, True)):
+        total = rng.uniform(0.5, 1.0, size=(3, T))
+        correct = np.stack([total, total * rng.uniform(size=(3, T))], axis=2)   # all 1 / varying
+        d = diagnostics(total, correct, ["const", "var"], cfg)
+        assert d["const"]["constant"] and d["const"]["rhat"] == 1.0
+        assert d["const"]["converged"] is conv
+        assert not d["var"]["constant"]
+    zero = diagnostics(total, np.zeros((3, 400, 1)), ["z"], _pipe_cfg(min_records_constant=800))
+    assert zero["z"]["constant"] and zero["z"]["gamma"] == 0 and not zero["z"]["converged"]
+
+
+def test_point_estimate():
+    from src.volratio.pipeline import diagnostics, point_estimate
+    rng = np.random.default_rng(1)
+    count = rng.integers(0, 3, size=(4, 1000))
+    p = point_estimate(count, 2, 0.2)
+    assert p["gamma_pt"] == float((count[:, 200:] == 2).mean())
+    assert 0 < p["se_pt"] < 0.05 and p["ess_pt"] > 1000 and p["rhat_pt"] < 1.05
+    total = np.ones((4, 1000))
+    d = diagnostics(total, total[:, :, None] * 0.5, ["n"], _pipe_cfg(), count[:, :, None], 2)
+    assert d["n"]["gamma_pt"] == p["gamma_pt"] and d["n"]["gamma"] == 0.5
+
+
+def test_finished_point_is_reopened_only_when_needed(tmp_path):
+    from src.volratio.pipeline import run_point, toy_problem
+    q = lambda *a: None                               # noqa: E731
+    out = tmp_path / "p"
+    st = run_point(toy_problem, (0, 3), _pipe_cfg(min_ess=50, max_records=2000), out, log=q)
+    assert st["done"] and st["reason"] == "converged"
+    T0 = st["records"]
+    logs = []
+    st = run_point(toy_problem, (0, 3), _pipe_cfg(min_ess=50, max_records=2000), out, log=logs.append)
+    assert st["records"] == T0 and logs[-1].startswith("[done]")      # same settings: skipped
+    st = run_point(toy_problem, (0, 3), _pipe_cfg(min_ess=50, max_records=T0), out, log=logs.append)
+    assert st["records"] == T0 and logs[-1].startswith("[done]")      # cap reached: skipped
+    st = run_point(toy_problem, (0, 3), _pipe_cfg(min_ess=50, min_records=T0 + 100,
+                                                   max_records=2000), out, log=q)
+    assert st["done"] and st["records"] >= T0 + 100   # stricter settings: continued
+    from src.volratio import load_chains
+    ch = load_chains(out / "chains.npz")
+    assert ch["total"].shape[1] == st["records"]
+    assert "gamma_pt" in st["diagnostics"]["4"]
+
+
+def test_aggregate_script_reports_points_and_chords(tmp_path):
+    import subprocess
+    import sys
+    from src.volratio.pipeline import run_point, toy_problem
+    root = Path(__file__).resolve().parents[1]
+    run_point(toy_problem, (0, 3), _pipe_cfg(min_ess=50, max_records=2000), tmp_path / "r" / "toy_s0",
+              log=lambda *a: None)
+    res = subprocess.run([sys.executable, str(root / "scripts" / "aggregate_volratio.py"), "--run", "r",
+                          "--out-root", str(tmp_path)], capture_output=True, text=True, cwd=root)
+    assert res.returncode == 0, res.stderr
+    import csv
+    rows = list(csv.DictReader(open(tmp_path / "r" / "summary.csv")))
+    assert {r["bits"] for r in rows} == {"4", "8"}
+    for r in rows:
+        g, gp, se, sp = (float(r[k]) for k in ("gamma", "gamma_pt", "se", "se_pt"))
+        assert abs(g - gp) < 4 * (se + sp)            # same expectation

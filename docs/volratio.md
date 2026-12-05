@@ -22,11 +22,11 @@ with no surrogate (no mean width) and no partition of Ξ̄_x.
 
 | file | role |
 |---|---|
-| `src/volratio/pipeline.py` | `run_point`: one data point, M chains in parallel (one process each), in blocks; saves after every block (atomic), stops when every bit-width has split R̂ < 1.01 and ESS ≥ 400 (after `min_records`), or at `max_records`; resumes exactly where it stopped (chain points and random-generator states are saved) |
+| `src/volratio/pipeline.py` | `run_point`: one data point, M chains in parallel (one process each), in blocks; saves after every block (atomic), stops when every bit-width has split R̂ < 1.01 and ESS ≥ 400 (after `min_records`; a constant bit-width, all chords entirely classified c or none, needs `min_records_constant` = 2000 instead), or at `max_records`; a finished point that the current settings would not have stopped is continued; resumes exactly where it stopped (chain points and random-generator states are saved) |
 | `scripts/volratio_point.py` | command line for one point (`--model --idx --run --bits --chains --scheme --rounding --max-records --time-budget-h ...`) |
 | `scripts/make_volratio_tasks.py` | task table `data/volratio/tasks_<name>.txt` (`pilot`: 10 points misclassified at b = 4, 10 classified correctly, indices 0–9, per model; `first --n N`; `indices`) and the exact `sbatch` command |
 | `slurms/volratio_jz.slurm` | one array task per point, `--cpus-per-task` = number of chains (default 4), 20 h, `BUDGET_H=19` |
-| `scripts/aggregate_volratio.py` | `summary.csv` per point and bit-width, classical accuracy, plain and chord-length-weighted means per model and bit-width, list of non-converged points |
+| `scripts/aggregate_volratio.py` | `summary.csv` per point and bit-width (chord-based `gamma`, point-based `gamma_pt` from the class at each chain state, se, ESS, R̂, constant flag), classical accuracy, plain and chord-length-weighted means and the point-based mean per model and bit-width, number of constant points, list of non-converged points |
 | `scripts/classical_accuracy.py` | classical accuracy of the original and b-bit networks (torch) on the points of a task table; with `--run`, CSV in the run directory and cross-check with the predictions recorded by the runs |
 
 Output per point: `results/volratio/jz/<run>/<model>_s<idx>/` with `chains.npz` (total and classified-c length of
