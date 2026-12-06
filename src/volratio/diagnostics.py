@@ -4,6 +4,22 @@ from __future__ import annotations
 import numpy as np
 
 
+RATIO_TOL = 1e-9
+
+
+def snap_ratios(r, tol: float = RATIO_TOL) -> np.ndarray:
+    """Chord ratios with values within `tol` of 0 or 1 set to exactly 0 or 1.
+
+    correct / total of a chord lying entirely in (or out of) the class region is 1 (or 0)
+    only up to rounding (e.g. 1 - 2.2e-16); without snapping, a bit-width whose chords never
+    cross the class boundary would not be recognised as constant, and its R-hat and ESS would
+    be computed on rounding noise. Changes gamma by less than `tol`."""
+    r = np.array(r, dtype=np.float64)
+    r[np.abs(r) <= tol] = 0.0
+    r[np.abs(r - 1.0) <= tol] = 1.0
+    return r
+
+
 def autocorr(x) -> np.ndarray:
     """Autocorrelation function of a 1-D series (FFT, biased estimator)."""
     x = np.asarray(x, dtype=np.float64)
@@ -58,7 +74,7 @@ def summarize(results, name, discard: int = 0) -> dict:
     sample size, standard error and split R-hat across chains. `discard` drops that
     many further recorded steps at the start of every chain."""
     out = {}
-    for key, get in (("rb", lambda r: r.ratios(name)), ("count", lambda r: r.hits(name))):
+    for key, get in (("rb", lambda r: snap_ratios(r.ratios(name))), ("count", lambda r: r.hits(name))):
         chains = [np.asarray(get(r))[discard:] for r in results]
         allv = np.concatenate(chains)
         ess_tot = float(sum(ess(c) for c in chains))

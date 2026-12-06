@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.volratio.diagnostics import ess, split_rhat
+from src.volratio.diagnostics import ess, snap_ratios, split_rhat
 from src.volratio.hitrun import Polytope, run_chain
 from src.volratio.line import LineRestrictor
 from src.volratio.store import load_chains, save_arrays
@@ -180,7 +180,7 @@ def diagnostics(total, correct, names, cfg: Config, count=None, c=None) -> dict:
     d0 = int(cfg.burn_frac * T)
     out = {}
     for k, name in enumerate(names):
-        r = correct[:, d0:, k] / total[:, d0:]
+        r = snap_ratios(correct[:, d0:, k] / total[:, d0:])
         allr = r.ravel()
         ess_tot = float(sum(ess(x) for x in r)) if T - d0 > 3 else 0.0
         var = float(np.var(allr, ddof=1)) if allr.size > 1 else 0.0

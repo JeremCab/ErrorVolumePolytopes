@@ -467,3 +467,25 @@ def test_aggregate_script_reports_points_and_chords(tmp_path):
     for r in rows:
         g, gp, se, sp = (float(r[k]) for k in ("gamma", "gamma_pt", "se", "se_pt"))
         assert abs(g - gp) < 4 * (se + sp)            # same expectation
+
+
+def test_rounding_noise_does_not_hide_a_constant_network():
+    """correct/total of a chord entirely classified c can be 1 - 2.2e-16 (seen on MLP 0)."""
+    from src.volratio.diagnostics import snap_ratios
+    from src.volratio.pipeline import diagnostics
+    from src.volratio.store import estimates
+    rng = np.random.default_rng(3)
+    total = rng.uniform(0.01, 0.1, size=(4, 500))
+    correct = total * (1 - 2.2e-16 * (rng.uniform(size=(4, 500)) < 0.01))
+    correct = np.stack([correct, total * 1e-17 * (rng.uniform(size=(4, 500)) < 0.01),
+                        total * rng.uniform(size=(4, 500))], axis=2)
+    assert (correct[:, :, 0] / total < 1).any()                 # the noise is really there
+    d = diagnostics(total, correct, ["one", "zero", "half"], _pipe_cfg(min_records_constant=800))
+    assert d["one"]["constant"] and d["one"]["gamma"] == 1 and d["one"]["rhat"] == 1
+    assert d["zero"]["constant"] and d["zero"]["gamma"] == 0
+    assert not d["one"]["converged"] and not d["zero"]["converged"]
+    assert not d["half"]["constant"]
+    e = estimates(dict(total=total, correct=correct, names=["one", "zero", "half"]), "one")
+    assert e["constant"] and e["gamma"] == 1
+    r = snap_ratios([0.5, 1 - 1e-6, np.nan])                     # real fractions are kept
+    assert r[0] == 0.5 and r[1] == 1 - 1e-6 and np.isnan(r[2])

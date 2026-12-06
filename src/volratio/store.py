@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.volratio.diagnostics import ess, split_rhat
+from src.volratio.diagnostics import ess, snap_ratios, split_rhat
 
 
 def save_chains(path, results, **info) -> Path:
@@ -77,7 +77,7 @@ def estimates(d: dict, name, discard: int = 0) -> dict:
     tot = d["total"][:, discard:]
     cor = d["correct"][:, discard:, k]
     with np.errstate(invalid="ignore", divide="ignore"):
-        r = np.where(tot > 0, cor / tot, np.nan)
+        r = snap_ratios(np.where(tot > 0, cor / tot, np.nan))
     if np.isnan(r).any():
         raise ValueError("zero-length chord in the record")
     allr = r.ravel()
