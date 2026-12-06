@@ -25,7 +25,8 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --time=20:00:00
 #SBATCH --output=logs/volratio_%A_%a.out
-#SBATCH --error=logs/volratio_%A_%a.err
+# no --error: stderr goes to the same file (one log file per task; the project WORK space
+# has an inode quota)
 
 module load pytorch-gpu/py3/2.8.0
 export PYTHONUSERBASE=$WORK/.local_python
