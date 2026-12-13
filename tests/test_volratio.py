@@ -467,6 +467,9 @@ def test_aggregate_script_reports_points_and_chords(tmp_path):
     for r in rows:
         g, gp, se, sp = (float(r[k]) for k in ("gamma", "gamma_pt", "se", "se_pt"))
         assert abs(g - gp) < 4 * (se + sp)            # same expectation
+        per_chain = [float(v) for k, v in r.items() if k.startswith("gamma_c")]
+        assert len(per_chain) == 3                    # toy_problem(0, 3): 3 chains
+        assert abs(np.mean(per_chain) - g) < 1e-12    # the chains have the same length
 
 
 def test_rounding_noise_does_not_hide_a_constant_network():

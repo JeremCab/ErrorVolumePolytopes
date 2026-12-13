@@ -23,6 +23,9 @@ chord length. Writes results/volratio/jz/<run>/summary.csv and prints, per model
                  The original network is correct on every point (the dataset holds the points it
                  classifies correctly), so its accuracy is 1.
 
+summary.csv also holds gamma_c1, ..., gamma_cM: gamma_x estimated by each chain alone (same
+burn-in); their mean is gamma (the chains have the same length).
+
 Points that are not finished or not converged are counted and listed; by default they are
 included (their current estimate), with --only-converged they are left out.
 """
@@ -39,6 +42,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.volratio.diagnostics import snap_ratios  # noqa: E402
 from src.volratio.pipeline import point_estimate  # noqa: E402
 from src.volratio.store import load_chains  # noqa: E402
 
@@ -64,9 +68,14 @@ def main():
             if ch is not None:
                 k = [str(n) for n in ch["names"]].index(name)
                 pt = point_estimate(ch["count"][:, :st["records"], k], ch["c"], burn_frac)
+                T = st["records"]
+                d0 = int(burn_frac * T)
+                r = snap_ratios(ch["correct"][:, d0:T, k] / ch["total"][:, d0:T])
+                per_chain = {f"gamma_c{j + 1}": float(x.mean()) for j, x in enumerate(r)}
             else:
                 pt = dict(gamma_pt=float("nan"), se_pt=float("nan"), ess_pt=float("nan"),
                           rhat_pt=float("nan"))
+                per_chain = {}
             rows.append(dict(model=info.get("model"), idx=info.get("idx"), bits=int(name),
                              gamma=d["gamma"], se=d["se"], ess=d["ess"], rhat=d["rhat"],
                              gamma_pt=pt["gamma_pt"], se_pt=pt["se_pt"], ess_pt=pt["ess_pt"],
@@ -74,7 +83,7 @@ def main():
                              done=st["done"], reason=st["reason"], records=st["records"],
                              mean_chord_length=L,
                              pred_at_x_correct=(info.get("pred_at_x", {}).get(name) == info.get("c")),
-                             hours=sum(st.get("seconds", [])) / 3600))
+                             hours=sum(st.get("seconds", [])) / 3600, **per_chain))
     if not rows:
         raise SystemExit(f"no status.json under {D}")
     with open(D / "summary.csv", "w", newline="") as fh:
